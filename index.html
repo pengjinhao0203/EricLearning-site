@@ -155,6 +155,12 @@
   .cat-body{padding:4px 14px 12px;display:none;}
   .cat-group.open .cat-body{display:block;}
   .cat-group .word-stat-row{margin-bottom:7px;}
+  /* 右滑删除（单词统计） */
+  .word-swipe{position:relative;overflow:hidden;border-radius:10px;margin-bottom:7px;}
+  .word-swipe .word-stat-row{margin-bottom:0!important;position:relative;z-index:2;transition:transform .25s ease;touch-action:pan-y;}
+  .word-swipe .swipe-del{position:absolute;top:0;right:0;bottom:0;width:76px;border:none;background:#e64545;color:#fff;font-size:13px;font-weight:700;border-radius:0 10px 10px 0;z-index:1;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;}
+  .word-swipe .swipe-del:active{background:#c93838;}
+  .word-swipe .word-stat-row.swiped{transform:translateX(-76px);border-left-color:#e64545;}
   /* 复盘索引 */
   .review-index-head { font-size:13px; font-weight:700; color:var(--primary); margin:16px 0 8px; display:flex; align-items:center; gap:8px; }
   .review-index { display:flex; gap:6px; flex-wrap:wrap; }
@@ -2035,12 +2041,14 @@ const DAYS = ['周日','周一','周二','周三','周四','周五','周六'];
           : '';
         const synRowHtml = (synHtml || formHtml)
           ? '<div class="word-synrow">' + synHtml + formHtml + '</div>' : '';
-        return '<div class="word-stat-row ' + (hot?'hot':'') + '">' +
+        return '<div class="word-swipe">' +
+          '<div class="word-stat-row ' + (hot?'hot':'') + '" data-word="' + escHtml(o.word) + '">' +
           '<div class="word-rank">' + (i+1) + '</div>' +
           '<div class="word-info"><div class="word-name">' + escHtml(o.word) + (hot?' 🔥':'') + '</div>' +
           (o.meanings.length ? '<div class="word-meaning">' + escHtml(o.meanings.join('；')) + '</div>' : '') +
           '<div class="word-tags">' + reasonTags + '</div>' + synRowHtml + '</div>' +
-          '<div class="word-count"><b>' + o.count + '</b><span>次</span></div></div>';
+          '<div class="word-count"><b>' + o.count + '</b><span>次</span></div></div>' +
+          '<button class="swipe-del" type="button" aria-label="删除">删除</button></div>';
       }).join('');
       return '<div class="cat-group ' + (isOpen?'open':'') + '" data-cat="' + reason + '">' +
         '<div class="cat-head"><span class="cat-arrow">▶</span>' +
@@ -2056,7 +2064,65 @@ const DAYS = ['周日','周一','周二','周三','周四','周五','周六'];
       g.classList.toggle('open', nowOpen);
       openWordCats[reason] = nowOpen;
     }));
+    bindWordSwipe(document.getElementById('wRankList'));
     renderWordRecent();
+  }
+
+  // 轻量提示条
+  function showTip(msg){
+    var t=document.getElementById('_tip');
+    if(!t){ t=document.createElement('div'); t.id='_tip';
+      t.style.cssText='position:fixed;left:50%;bottom:32px;transform:translateX(-50%);background:rgba(30,30,30,.92);color:#fff;padding:9px 16px;border-radius:20px;font-size:13px;z-index:9999;opacity:0;transition:opacity .2s;pointer-events:none;box-shadow:0 4px 14px rgba(0,0,0,.2);';
+      document.body.appendChild(t); }
+    t.textContent=msg; t.style.opacity='1';
+    clearTimeout(showTip._t); showTip._t=setTimeout(()=>{t.style.opacity='0';},1600);
+  }
+  // 单词统计：左滑露出删除按钮（pointer 事件兼容手机触摸与鼠标拖拽）
+  function bindWordSwipe(root){
+    if(!root) return;
+    const W=76;
+    root.querySelectorAll('.word-swipe').forEach(sw=>{
+      const row=sw.querySelector('.word-stat-row');
+      const del=sw.querySelector('.swipe-del');
+      if(!row||!del) return;
+      let sx=0, sy=0, dx=0, active=false, horiz=false, decided=false, swiped=false;
+      row.addEventListener('pointerdown',e=>{
+        if(e.pointerType==='mouse' && e.button!==0) return;
+        sx=e.clientX; sy=e.clientY; dx=0; active=true; decided=false; horiz=false;
+        row.style.transition='none';
+        try{ row.setPointerCapture(e.pointerId); }catch(_){}
+      });
+      row.addEventListener('pointermove',e=>{
+        if(!active) return;
+        const ddx=e.clientX-sx, ddy=e.clientY-sy;
+        if(!decided && (Math.abs(ddx)>6 || Math.abs(ddy)>6)){ decided=true; horiz=Math.abs(ddx)>Math.abs(ddy); }
+        if(horiz){
+          const base=swiped?-W:0;
+          let tx=base+ddx;
+          if(tx>0) tx=0; if(tx<-W) tx=-W;
+          dx=tx;
+          row.style.transform='translateX('+tx+'px)';
+          if(e.cancelable) e.preventDefault();
+        }
+      });
+      function finish(){
+        if(!active) return;
+        active=false; row.style.transition='';
+        if(horiz){
+          swiped = dx<=-W/2;
+          row.style.transform='translateX('+(swiped?-W:0)+'px)';
+          row.classList.toggle('swiped',swiped);
+        }
+      }
+      row.addEventListener('pointerup',finish);
+      row.addEventListener('pointercancel',finish);
+      del.addEventListener('click',()=>{
+        const target=(row.dataset.word||'').toLowerCase().replace(/\s/g,'');
+        const before=words.length;
+        words=words.filter(w=>String(w.word).toLowerCase().replace(/\s/g,'')!==target);
+        if(words.length!==before){ save(WORD_KEY,words); showTip('已删除「'+row.dataset.word+'」'); renderWords(); }
+      });
+    });
   }
 
   // 聚合同一单词，累计次数 + 各原因次数 + 释义 + 近义词
