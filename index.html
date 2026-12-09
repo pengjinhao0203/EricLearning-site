@@ -129,6 +129,7 @@
   .word-count{flex-shrink:0;text-align:center;min-width:52px;}
   .word-count b{font-size:18px;color:var(--accent);}
   .word-count span{display:block;font-size:10px;color:var(--muted);}
+  .word-count .stem-n{display:block;font-size:9px;color:#e64545;}
   .word-stat-row.hot .word-count b{color:#e64545;}
   .word-summary{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;}
   .word-summary .ws-box{flex:1;min-width:110px;background:var(--primary-light);border-radius:10px;padding:12px;text-align:center;}
@@ -2033,11 +2034,15 @@ const DAYS = ['周日','周一','周二','周三','周四','周五','周六'];
     const scope = (!activeWordWeek || activeWordWeek==='ALL') ? words : words.filter(w => weekKeyOf(w.date)===activeWordWeek);
     const totalCount = scope.length;
     const uniqWords = new Set(scope.map(w => w.word.toLowerCase().replace(/\s/g,''))).size;
-    const hotCount = Object.values(aggregateWords(scope)).filter(o => o.count>=2).length;
+    // 高频按「词根」统计：同根词（concentrate/concentration）合并计数，累计 >=2 即高频
+    const hotStems = {};
+    scope.forEach(w => { const k = stemOf(w.word); if(k) hotStems[k] = (hotStems[k]||0) + 1; });
+    const hotWords = scope.filter(w => (hotStems[stemOf(w.word)]||0) >= 2);
+    const hotCount = new Set(hotWords.map(w => stemOf(w.word))).size;
     document.getElementById('wSummary').innerHTML =
       '<div class="ws-box"><b>' + totalCount + '</b><span>本范围录入次数</span></div>' +
       '<div class="ws-box"><b>' + uniqWords + '</b><span>不同单词</span></div>' +
-      '<div class="ws-box"><b style="color:#e64545;">' + hotCount + '</b><span>高频词（≥2 次）</span></div>';
+      '<div class="ws-box"><b style="color:#e64545;">' + hotCount + '</b><span>高频词根（同根≥2 次）</span></div>';
 
     if (scope.length === 0) {
       document.getElementById('wRankList').innerHTML = '<div class="word-empty">这个范围还没有记录。做题时把不认识、模糊、一词多义的词录入上方即可。</div>';
@@ -2049,10 +2054,11 @@ const DAYS = ['周日','周一','周二','周三','周四','周五','周六'];
       const list = scope.filter(w => w.reason === reason);
       if (list.length === 0) return '';
       const ranked = aggregateWords(list);
-      const hotN = ranked.filter(o => o.count >= 2).length;
+      const hotN = ranked.filter(o => (hotStems[stemOf(o.word)]||0) >= 2).length;
       const isOpen = openWordCats[reason] !== false; // 默认展开
       const rows = ranked.map((o,i) => {
-        const hot = o.count >= 2;
+        const stemTotal = hotStems[stemOf(o.word)] || 0;
+        const hot = stemTotal >= 2;
         const reasonTags = Object.keys(o.reasons).map(r => '<span class="word-tag">' + r + '×' + o.reasons[r] + '</span>').join('');
         const synHtml = o.synonyms.length
           ? '<div class="word-syn"><span class="syn-label">近义词</span>' +
@@ -2071,7 +2077,9 @@ const DAYS = ['周日','周一','周二','周三','周四','周五','周六'];
           '<div class="word-info"><div class="word-name">' + escHtml(o.word) + (hot?' 🔥':'') + '</div>' +
           (o.meanings.length ? '<div class="word-meaning">' + escHtml(o.meanings.join('；')) + '</div>' : '') +
           '<div class="word-tags">' + reasonTags + '</div>' + synRowHtml + '</div>' +
-          '<div class="word-count"><b>' + o.count + '</b><span>次</span></div></div>' +
+          '<div class="word-count"><b>' + o.count + '</b><span>次</span>' +
+          (stemTotal > o.count ? '<span class="stem-n" title="含同根词累计 ' + stemTotal + ' 次">同根' + stemTotal + '</span>' : '') +
+          '</div></div>' +
           '<button class="swipe-del" type="button" aria-label="删除">删除</button></div>';
       }).join('');
       return '<div class="cat-group ' + (isOpen?'open':'') + '" data-cat="' + reason + '">' +
@@ -2147,6 +2155,36 @@ const DAYS = ['周日','周一','周二','周三','周四','周五','周六'];
         if(words.length!==before){ save(WORD_KEY,words); showTip('已删除「'+row.dataset.word+'」'); renderWords(); }
       });
     });
+  }
+
+  // 词根归一化：把同根词（concentrate/concentration、adapt/adaptation 等）映射到同一词干，
+  // 用于「高频词」统计——同根词的记录合并计数，累计 >=2 即视为高频。
+  const STEM_SUFFIXES = ['ications','ication','izations','ization','isations','isation',
+    'ations','ation','ition','ution','ssions','ssion','sions','sion','tion',
+    'ments','ment','nesses','ness','ities','ity','eties','ety','ency','ent',
+    'abilities','ability','ilities','ility','ances','ance','ences','ence',
+    'atives','ative','ives','ive','ables','able','ibles','ible',
+    'ials','ial','uals','ual','icals','ical','ics','ic','ish',
+    'fully','ful','lessly','less','ously','ous','ly',
+    'atings','ating','ated','ates','ate','izings','izing','ized','izes','ize',
+    'isings','ising','ised','ises','ise',
+    'ings','ing','edly','ed','ers','er','ors','or','ists','ist','es','s'];
+  const STEM_IRREGULAR = {be:'be',is:'be',am:'be',are:'be',was:'be',were:'be',been:'be',being:'be',
+    go:'go',goes:'go',went:'go',gone:'go',good:'good',better:'good',best:'good',
+    bad:'bad',worse:'bad',worst:'bad',child:'child',children:'child',man:'man',men:'man',
+    woman:'woman',women:'woman',mouse:'mouse',mice:'mouse',tooth:'tooth',teeth:'tooth',
+    foot:'foot',feet:'foot'};
+  function stemOf(raw){
+    const w = String(raw||'').toLowerCase().replace(/[^a-z]/g,'');
+    if(!w) return '';
+    if(STEM_IRREGULAR[w]) return STEM_IRREGULAR[w];
+    for(const s of STEM_SUFFIXES){
+      if(w.length - s.length >= 3 && w.slice(-s.length) === s){ return w.slice(0, -s.length); }
+    }
+    let b = w;
+    if(b.length>=4 && b.slice(-1)==='e') b = b.slice(0,-1);
+    if(b.length>=3 && b.slice(-1)==='y' && 'aeiou'.indexOf(b[b.length-2])===-1) b = b.slice(0,-1)+'i';
+    return b;
   }
 
   // 聚合同一单词，累计次数 + 各原因次数 + 释义 + 近义词
