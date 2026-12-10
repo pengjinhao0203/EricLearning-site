@@ -2034,15 +2034,15 @@ const DAYS = ['周日','周一','周二','周三','周四','周五','周六'];
     const scope = (!activeWordWeek || activeWordWeek==='ALL') ? words : words.filter(w => weekKeyOf(w.date)===activeWordWeek);
     const totalCount = scope.length;
     const uniqWords = new Set(scope.map(w => w.word.toLowerCase().replace(/\s/g,''))).size;
-    // 高频按「词根」统计：同根词（concentrate/concentration）合并计数，累计 >=2 即高频
+    // 高频按「词根」统计，基于全部记录（跨周、跨错因）：
+    // ① 相同词形在不同时候录入累计 ② 不同词形但同词根合并累计 ③ 不区分错因
     const hotStems = {};
-    scope.forEach(w => { const k = stemOf(w.word); if(k) hotStems[k] = (hotStems[k]||0) + 1; });
-    const hotWords = scope.filter(w => (hotStems[stemOf(w.word)]||0) >= 2);
-    const hotCount = new Set(hotWords.map(w => stemOf(w.word))).size;
+    words.forEach(w => { const k = stemOf(w.word); if(k) hotStems[k] = (hotStems[k]||0) + 1; });
+    const hotCount = Object.keys(hotStems).filter(k => hotStems[k] >= 2).length;
     document.getElementById('wSummary').innerHTML =
       '<div class="ws-box"><b>' + totalCount + '</b><span>本范围录入次数</span></div>' +
       '<div class="ws-box"><b>' + uniqWords + '</b><span>不同单词</span></div>' +
-      '<div class="ws-box"><b style="color:#e64545;">' + hotCount + '</b><span>高频词根（同根≥2 次）</span></div>';
+      '<div class="ws-box"><b style="color:#e64545;">' + hotCount + '</b><span>高频词根（全部·同根≥2 次）</span></div>';
 
     if (scope.length === 0) {
       document.getElementById('wRankList').innerHTML = '<div class="word-empty">这个范围还没有记录。做题时把不认识、模糊、一词多义的词录入上方即可。</div>';
