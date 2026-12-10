@@ -135,6 +135,29 @@
   .word-summary .ws-box{flex:1;min-width:110px;background:var(--primary-light);border-radius:10px;padding:12px;text-align:center;}
   .word-summary .ws-box b{font-size:20px;color:var(--primary);display:block;}
   .word-summary .ws-box span{font-size:11px;color:var(--muted);}
+  /* 高频词根榜 */
+  .root-board{border:1px solid #f5cfc9;border-radius:11px;background:#fffafa;margin-bottom:14px;overflow:hidden;}
+  .root-board-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:11px 14px;background:#fff0ed;border-bottom:1px solid #f5dcd6;}
+  .root-board-head b{font-size:13.5px;color:#e64545;}
+  .root-board-head span{font-size:11px;color:#a86b64;}
+  .root-row{border-bottom:1px solid #f3e3df;}
+  .root-row:last-child{border-bottom:none;}
+  .root-row-head{display:flex;align-items:center;gap:9px;padding:10px 13px;cursor:pointer;user-select:none;transition:background .18s;}
+  .root-row-head:hover{background:#fff3f1;}
+  .root-row .root-rank{width:24px;height:24px;border-radius:50%;background:#ffe0de;color:#e64545;font-weight:800;font-size:11px;flex-shrink:0;}
+  .root-row .root-word{font-size:14px;font-weight:800;color:var(--text);}
+  .root-row .root-stem{font-size:10px;color:#b98a84;background:#fff;border:1px solid #f0d5d0;padding:2px 7px;border-radius:8px;white-space:nowrap;}
+  .root-row .root-count{margin-left:auto;font-size:11px;color:var(--muted);white-space:nowrap;}
+  .root-row .root-count b{font-size:15px;color:#e64545;}
+  .root-row .root-arrow{font-size:11px;color:#e64545;transition:transform .25s;flex-shrink:0;}
+  .root-row.open .root-arrow{transform:rotate(90deg);}
+  .root-detail{display:none;padding:2px 13px 11px 46px;}
+  .root-row.open .root-detail{display:block;}
+  .root-member{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:5px 0;border-bottom:1px dashed #f0dcd7;font-size:12px;}
+  .root-member:last-child{border-bottom:none;}
+  .root-member b{color:var(--primary);font-weight:800;}
+  .root-member .rm-mean{color:var(--muted);}
+  .root-member .rm-meta{margin-left:auto;font-size:10px;color:#b98a84;white-space:nowrap;}
   .word-empty{text-align:center;color:var(--muted);padding:30px 10px;font-size:13px;}
   /* 离线词典入口 */
   .dict-entry{display:flex;align-items:center;gap:14px;padding:15px 17px;border-radius:12px;background:linear-gradient(120deg,#fff8e6,#fff2d6);border:1px solid #f0d999;text-decoration:none;color:var(--ink);transition:transform .18s,box-shadow .18s;margin-bottom:16px;}
@@ -784,6 +807,7 @@ if(window.__STATIC_PROBE__){window.__STATIC_PROBE__.then(showBanner);}else showB
     <h2>单词统计 <span class="tag">按原因分类 · 点击展开 · 次数多的标红</span></h2>
     <div class="word-week-tabs" id="wWeekTabs"></div>
     <div class="word-summary" id="wSummary"></div>
+    <div id="rootBoard"></div>
     <div id="wRankList"></div>
     <div class="note">按<b>不会的原因</b>分成 5 个大类，点类别标题可展开/收回；每类内单词按<b>出现次数从多到少</b>排序，<b>≥2 次</b>标红🔥。按周一为一周起点；点「总榜」看全部累计。</div>
   </div>
@@ -864,6 +888,7 @@ const SUBJECTS = ['语文','数学','英语','政治','历史','地理'];
 
   let activeWordWeek = null;        // 当前查看的周 key，null=最新周，'ALL'=总榜
   let openWordCats = {};            // 折叠分类展开状态：{原因:true/false}
+  let openRootRows = {};            // 高频词根榜展开状态：{词根:true/false}
   let selectedReason = '完全不认识';
 
   // 首次示例数据
@@ -2043,6 +2068,7 @@ const DAYS = ['周日','周一','周二','周三','周四','周五','周六'];
       '<div class="ws-box"><b>' + totalCount + '</b><span>本范围录入次数</span></div>' +
       '<div class="ws-box"><b>' + uniqWords + '</b><span>不同单词</span></div>' +
       '<div class="ws-box"><b style="color:#e64545;">' + hotCount + '</b><span>高频词根（全部·同根≥2 次）</span></div>';
+    renderRootBoard(hotStems);
 
     if (scope.length === 0) {
       document.getElementById('wRankList').innerHTML = '<div class="word-empty">这个范围还没有记录。做题时把不认识、模糊、一词多义的词录入上方即可。</div>';
@@ -2185,6 +2211,57 @@ const DAYS = ['周日','周一','周二','周三','周四','周五','周六'];
     if(b.length>=4 && b.slice(-1)==='e') b = b.slice(0,-1);
     if(b.length>=3 && b.slice(-1)==='y' && 'aeiou'.indexOf(b[b.length-2])===-1) b = b.slice(0,-1)+'i';
     return b;
+  }
+
+  // 高频词根榜：按词根累计次数降序；点击词根行展开其包含的词语
+  function renderRootBoard(hotStems){
+    const box = document.getElementById('rootBoard');
+    if(!box) return;
+    const hotRoots = Object.keys(hotStems)
+      .filter(k => hotStems[k] >= 2)
+      .sort((a,b) => hotStems[b] - hotStems[a] || a.localeCompare(b));
+    if(hotRoots.length === 0){ box.innerHTML=''; return; }
+    const rows = hotRoots.map((stem,idx) => {
+      // 该词根下的所有词形（去重），附释义/错因/日期
+      const members = {};
+      words.forEach(w => {
+        if(stemOf(w.word) !== stem) return;
+        const form = String(w.word).trim();
+        if(!members[form]) members[form] = { count:0, meaning:'', reasons:{} };
+        members[form].count++;
+        if(w.meaning && !members[form].meaning) members[form].meaning = w.meaning;
+        members[form].reasons[w.reason] = (members[form].reasons[w.reason]||0) + 1;
+      });
+      const formNames = Object.keys(members).sort((a,b)=> members[b].count - members[a].count || a.localeCompare(b));
+      const detail = formNames.map(f => {
+        const m = members[f];
+        const reasonTxt = Object.keys(m.reasons).map(r => r + '×' + m.reasons[r]).join('、');
+        return '<div class="root-member"><b>' + escHtml(f) + '</b>' +
+          (m.meaning ? '<span class="rm-mean">' + escHtml(m.meaning) + '</span>' : '') +
+          '<span class="rm-meta">' + escHtml(reasonTxt) + ' · ' + m.count + ' 次</span></div>';
+      }).join('');
+      const isOpen = openRootRows[stem] === true;
+      return '<div class="root-row ' + (isOpen?'open':'') + '" data-stem="' + escHtml(stem) + '">' +
+        '<div class="root-row-head">' +
+          '<span class="root-rank">' + (idx+1) + '</span>' +
+          '<span class="root-word">' + escHtml(formNames[0] || stem) + '</span>' +
+          '<span class="root-stem">词根 · ' + escHtml(stem) + '</span>' +
+          '<span class="root-count"><b>' + hotStems[stem] + '</b> 次 · ' + formNames.length + ' 词形</span>' +
+          '<span class="root-arrow">▶</span>' +
+        '</div>' +
+        '<div class="root-detail">' + detail + '</div>' +
+      '</div>';
+    }).join('');
+    box.innerHTML = '<div class="root-board">' +
+      '<div class="root-board-head"><b>🔥 高频词根榜</b><span>共 ' + hotRoots.length + ' 组 · 按同根累计次数排名（全部记录，跨周/跨错因）· 点词根查看词语</span></div>' +
+      rows + '</div>';
+    box.querySelectorAll('.root-row-head').forEach(h => h.addEventListener('click', () => {
+      const row = h.parentElement;
+      const stem = row.dataset.stem;
+      const nowOpen = !row.classList.contains('open');
+      row.classList.toggle('open', nowOpen);
+      openRootRows[stem] = nowOpen;
+    }));
   }
 
   // 聚合同一单词，累计次数 + 各原因次数 + 释义 + 近义词
