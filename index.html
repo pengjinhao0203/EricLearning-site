@@ -353,6 +353,7 @@
   .link-card .liurl{font-size:11px;color:var(--primary);word-break:break-all;}
   .link-card .lidel{border:none;background:none;color:var(--muted);cursor:pointer;font-size:16px;padding:0 2px;line-height:1;}
   .link-card .lidel:hover{color:var(--accent);}
+  .link-card .lipin{font-size:10px;color:#b98a00;background:#fff5d6;border:1px solid #f0dfa0;padding:2px 7px;border-radius:8px;white-space:nowrap;align-self:flex-start;font-weight:700;}
   .link-group-title{font-size:13px;color:var(--primary);font-weight:700;margin:14px 0 8px;}
   .link-add-grid{display:grid;grid-template-columns:1fr 1.4fr;gap:10px;}
 
@@ -523,6 +524,7 @@ if(window.__STATIC_PROBE__){window.__STATIC_PROBE__.then(showBanner);}else showB
   <div class="link-grid">
     <a class="link-card" href="https://www.chinadaily.com.cn/" target="_blank" rel="noopener noreferrer"><span class="lico">📰</span><span class="libody"><span class="liname">China Daily 官网</span><span class="lidesc">英文时事新闻，练阅读</span><span class="liurl">chinadaily.com.cn</span></span></a>
     <a class="link-card" href="https://englishliuzi.top" target="_blank" rel="noopener noreferrer"><span class="lico">📚</span><span class="libody"><span class="liname">高中英语瘤子 · 方法库</span><span class="lidesc">句型查询 / 工具箱 / 技巧讲解</span><span class="liurl">englishliuzi.top</span></span></a>
+    <a class="link-card" href="https://pengjinhao0203.github.io/cijing-wordlab/" target="_blank" rel="noopener noreferrer"><span class="lico">🧠</span><span class="libody"><span class="liname">词径 · 智能背词系统</span><span class="lidesc">智能背词 / 单词记忆训练</span><span class="liurl">pengjinhao0203.github.io/cijing-wordlab</span></span></a>
   </div>
   <div class="note">更多网址、自己添加/删除，请点顶部最右边的「常用网址」标签；左边「英语单词统计」可记录做题时遇到的问题单词。</div>
 </div>
@@ -1851,16 +1853,28 @@ const DAYS = ['周日','周一','周二','周三','周四','周五','周六'];
   // ============ 常用网址 ============
   const DEFAULT_LINKS = [
     { id: 'd1', name: 'China Daily 官网', url: 'https://www.chinadaily.com.cn/', desc: '英文时事新闻，练阅读', group: '英语学习', ico: '📰' },
-    { id: 'd2', name: '高中英语瘤子 · 公益方法库', url: 'https://englishliuzi.top', desc: '句型查询 / 工具箱 / 技巧讲解', group: '英语学习', ico: '📚' }
+    { id: 'd2', name: '高中英语瘤子 · 公益方法库', url: 'https://englishliuzi.top', desc: '句型查询 / 工具箱 / 技巧讲解', group: '英语学习', ico: '📚' },
+    { id: 'd3', name: '词径 · 智能背词系统', url: 'https://pengjinhao0203.github.io/cijing-wordlab/', desc: '智能背词 / 单词记忆训练', group: '英语学习', ico: '🧠' }
   ];
+  // 常驻网址：这些固定存在，删掉或被同步数据覆盖后会自动补回
+  const PINNED_LINK_IDS = ['d1','d2','d3'];
 
   function ensureDefaultLinks() {
     let need = false;
     try { need = localStorage.getItem(LINKS_INIT_KEY) !== '1'; } catch(e) { need = true; }
-    if (need) {
-      localStorage.setItem(LINKS_KEY, JSON.stringify(DEFAULT_LINKS));
-      try { localStorage.setItem(LINKS_INIT_KEY, '1'); } catch(e) {}
+    let list = load(LINKS_KEY, []);
+    if (need || !Array.isArray(list) || list.length === 0) {
+      list = DEFAULT_LINKS.slice();
+    } else {
+      // 幂等补全：缺哪个常驻网址就补哪个，保留用户自定义项与顺序
+      DEFAULT_LINKS.forEach(def => {
+        if (PINNED_LINK_IDS.indexOf(def.id) !== -1 && !list.some(l => l && l.id === def.id)) {
+          list.push(Object.assign({}, def));
+        }
+      });
     }
+    localStorage.setItem(LINKS_KEY, JSON.stringify(list));
+    try { localStorage.setItem(LINKS_INIT_KEY, '1'); } catch(e) {}
   }
 
   function normalizeUrl(u) {
@@ -1887,7 +1901,9 @@ const DAYS = ['周日','周一','周二','周三','周四','周五','周六'];
         '<span class="libody"><span class="liname">' + escHtml(l.name) + '</span>' +
         '<span class="lidesc">' + escHtml(l.desc || '') + '</span>' +
         '<span class="liurl">' + escHtml(l.url) + '</span></span></a>' +
-        '<button class="lidel" data-linkdel="' + escHtml(l.id) + '" title="删除">✕</button></div>'
+        (PINNED_LINK_IDS.indexOf(l.id) !== -1
+          ? '<span class="lipin" title="常驻网址">常驻</span>'
+          : '<button class="lidel" data-linkdel="' + escHtml(l.id) + '" title="删除">✕</button>') + '</div>'
       ).join('') + '</div>'
     ).join('');
     box.querySelectorAll('[data-linkdel]').forEach(b => b.addEventListener('click', () => {
@@ -2422,7 +2438,7 @@ const DAYS = ['周日','周一','周二','周三','周四','周五','周六'];
       Object.keys(data.planChecks).forEach(k => localStorage.setItem(k, data.planChecks[k]));
     }
     if (Array.isArray(data.reminders)) localStorage.setItem(REM_KEY, JSON.stringify(data.reminders));
-    if (Array.isArray(data.links)) { localStorage.setItem(LINKS_KEY, JSON.stringify(data.links)); try{ localStorage.setItem(LINKS_INIT_KEY,'1'); }catch(e){} }
+    if (Array.isArray(data.links)) { localStorage.setItem(LINKS_KEY, JSON.stringify(data.links)); try{ localStorage.setItem(LINKS_INIT_KEY,'1'); }catch(e){} if(typeof ensureDefaultLinks==='function') ensureDefaultLinks(); }
     if (data.activeTab) localStorage.setItem('activeTab', data.activeTab);
     return true;
   }
